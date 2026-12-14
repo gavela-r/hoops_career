@@ -1,0 +1,60 @@
+services:
+  # Base de datos MySQL
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    ports:
+      - "${DB_PORT_HOST:-3306}:3306"
+    volumes:
+      - db_data:/var/lib/mysql            # los datos sobreviven al apagar los contenedores
+      - ./db/init:/docker-entrypoint-initdb.d  # scripts SQL que se ejecutan la primera vez
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DB_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Backend: Node + Express + TypeScript
+  server:
+    build: ./server
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"  # solo para desarrollo local
+      BALLDONTLIE_API_KEY: ${BALLDONTLIE_API_KEY:-}
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./server:/app        # cambios en el código se ven al momento
+      - /app/node_modules    # pero node_modules es el del contenedor
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Frontend: React + Vite
+  client:
+    build: ./client
+    restart: unless-stopped
+    environment:
+      VITE_API_TARGET: http://server:3000
+      CHOKIDAR_USEPOLLING: "true"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./client:/app
+      - /app/node_modules
+    depends_on:
+      - server
+
+volumes:
+  db_data:
